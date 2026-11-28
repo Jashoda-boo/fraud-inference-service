@@ -15,28 +15,27 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # 5. Copy requirements asset
-FROM python:3.13-slim
-
-ENV PYTHONDONTWRITEBYTECODE=1
-ENV PYTHONUNBUFFERED=1
-
-WORKDIR /app
-
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
-
 COPY requirements.txt .
 
-# Upgrade pip and install all requirements
+# 6. Install package dependencies
 RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir -r requirements.txt
 
-# Explicitly ensure testing utilities are present in the image
-RUN pip install --no-cache-dir pytest httpx
+# Hardening Layer: Install execution utilities directly into the environment layer
+RUN pip install --no-cache-dir --upgrade uvicorn fastapi streamlit pytest httpx
 
+# 7. Copy your application assets preserving folders cleanly
 COPY . .
 
-EXPOSE 8000
+# Copy entrypoint script and grant execution permissions
+COPY entrypoint.sh .
+RUN chmod +x entrypoint.sh
 
+# 8. Inform Docker that the container listens on ports for both tools
+EXPOSE 8000
+EXPOSE 8501
+
+ENTRYPOINT ["./entrypoint.sh"]
+
+# Fallback runner command
 CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -1,0 +1,86 @@
+services:
+  # 1. The Local LLM Orchestration Engine
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama_engine
+    volumes:
+      - ollama_storage:/root/.ollama
+    ports:
+      - "192.168.0.188:11434:11434"
+    networks:
+      - fraud-network
+    restart: always
+
+  fraud-defense-platform:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: fraud_defense_app
+    ports:
+      - "8000:8000"   # FastAPI REST API & Swagger UI (/docs)
+      - "8501:8501"   # Streamlit Control Center
+    environment:
+      - DB_PATH=/app/data/fraud_ledger.db
+      - API_BASE_URL=http://localhost:8000
+      - FRAUD_ALERT_WEBHOOK_URL=${FRAUD_ALERT_WEBHOOK_URL:-}
+      # Allows the container to access Ollama running on your Windows host
+      - OLLAMA_HOST=http://host.docker.internal:11434
+    volumes:
+      - fraud_db_data:/app/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  # 2. The FastAPI Inference Backend Engine
+  api-service:
+    build: .
+    container_name: fraud_inference_api
+    ports:
+      - "192.168.0.188:8000:8000"
+    volumes:
+      - shared-db-data:/app/db_shared
+    command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      - DB_PATH=/app/db_shared/fraud_ledger.db
+      - PYTHONPATH=/app
+      - OLLAMA_HOST=http://ollama:11434
+      - WEB_CONCURRENCY=1  # Forces Uvicorn to run light with a single worker thread
+      - OLLAMA_NUM_PARALLEL=1 # Prevents Ollama from spawning memory-heavy parallel contexts
+    networks:
+      - fraud-network
+    depends_on:
+      - ollama
+    restart: always
+
+  # 3. The Streamlit Telemetry Dashboard Console
+  dashboard-service:
+    build: .
+    container_name: fraud_streamlit_dashboard
+    command: ["streamlit", "run", "dashboard.py", "--server.port=8501", "--server.address=0.0.0.0"]
+    ports:
+      - "192.168.0.188:8501:8501"
+    volumes:
+      - shared-db-data:/app/db_shared
+    environment:
+      - DB_PATH=/app/db_shared/fraud_ledger.db
+      - PYTHONPATH=/app
+    networks:
+      - fraud-network
+    depends_on:
+      - api-service
+    restart: always
+
+networks:
+  fraud-network:
+    driver: bridge
+
+volumes:
+  ollama_storage:
+  shared-db-data:
+
+  version: "3.8"
+  fraud_db_data:
+    driver: local
+
+
+

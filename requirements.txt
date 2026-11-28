@@ -1,9 +1,9 @@
-fastapi
+﻿fastapi
 uvicorn
+sqlalchemy
+aiosqlite
 pydantic
-pydantic-settings
-langgraph
-langchain-core
-langchain-openai
-databricks-sdk
 pandas
+pyarrow
+prometheus-client
+httpx
